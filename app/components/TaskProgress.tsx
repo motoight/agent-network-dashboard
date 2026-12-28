@@ -21,7 +21,7 @@ export function TaskProgress(props: Props) {
 
 function useProgress(url: string) {
   const [view, setView] = useState<Snapshot>();
-  const refresh = useRef<() => void>(() => {});
+  const refresh = useRef<() => Promise<void>>(() => Promise.resolve());
   useEffect(() => {
     let poll: ReturnType<typeof setTimeout>;
     let request: AbortController | undefined;
@@ -59,7 +59,7 @@ function useProgress(url: string) {
       }
     }
     const onVisible = () => { if (!document.hidden) void read(false); };
-    refresh.current = () => void read(true);
+    refresh.current = () => read(true);
     document.addEventListener('visibilitychange', onVisible);
     void read(false);
     return () => {
@@ -137,15 +137,26 @@ function Progress({ network, taskId, onChange }: Props) {
         : t('暂时无法读取可转交的员工', 'Cannot load available recipients.') });
     } finally {
       if (!req.signal.aborted) {
-        busyRequest.current = null;
-        setBusy(false);
-        if (submit) { refresh(); onChange?.(); }
+        if (submit) {
+          // The write receipt can arrive before the updated tree. Keep actions
+          // disabled until the old snapshot is replaced or marked unavailable.
+          onChange?.();
+          await refresh();
+        }
+        if (!req.signal.aborted) {
+          busyRequest.current = null;
+          setBusy(false);
+        }
       }
     }
   }
 
+  const receipt = notice?.next
+    ? <a href={'/tasks/' + encodeURIComponent(notice.next)}>{notice.text} →</a> : notice?.text;
+
   if (!view || typeof view === 'string') return (
     <div className={styles.note} role="status" data-testid="tree-state">
+      {view === 'unavailable' && receipt && <div>{receipt}</div>}
       {!view ? t('正在读取任务进度…', 'Loading progress…')
         : view === 'legacy' ? t('当前 Hub 只支持查看主任务', 'This Hub only shows the main task.')
         : view === 'hidden' ? t('任务不存在或不可见', 'Task not found or unavailable.')
@@ -220,8 +231,8 @@ function Progress({ network, taskId, onChange }: Props) {
     )}
     {controls(root)}
     <div className={styles.feedback} role="status" aria-live="polite">
-      {busy ? t('正在核实…', 'Checking…') : notice?.next ?
-        <a href={'/tasks/' + encodeURIComponent(notice.next)}>{notice.text} →</a> : notice?.text}
+      {receipt}
+      {busy && (receipt ? t(' · 正在更新进度…', ' · Updating progress…') : t('正在核实…', 'Checking…'))}
     </div>
   </section>;
 }

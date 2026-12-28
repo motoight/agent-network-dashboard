@@ -178,6 +178,43 @@ for (const width of [390, 900]) {
   });
 }
 
+test('chat blocks repeat actions until the recalled task is read back', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(context);
+  const tasks = makeTasks(1);
+  tasks[0].status = 'running';
+  tasks[0].result = '';
+  await mockHub(page, tasks);
+  let writes = 0;
+  let resume!: () => void;
+  const paused = new Promise<void>(resolve => { resume = resolve; });
+  const tree = '**/api/hub/tasks/fit-0/tree**';
+  await page.route(tree, async route => {
+    if (route.request().method() === 'POST') {
+      writes++;
+      return route.fulfill({ json: { ok: true, recalled: 1, already: 0, skipped: 0 } });
+    }
+    if (writes) await paused;
+    const row = { id: 'fit-0', alias: 'fit-1', depth: 0, node: 'n1', status: writes ? 'cancelled' : 'running' };
+    return route.fulfill({ json: { rows: [row], total: 0, terminal: 0, truncated: false } });
+  });
+  await page.goto(BASE + '/nodes/fit-1');
+  await page.getByTestId('chat-progress-fit-0').click();
+  const recall = page.getByTestId('tree-tree-fit-0');
+  await recall.click();
+  const reload = page.waitForRequest(r => r.method() === 'GET' && r.url().includes('/tasks/fit-0/tree'));
+  try {
+    await page.getByTestId('tree-confirm').click();
+    await reload;
+    await expect(recall).toBeDisabled({ timeout: 1500 });
+  } finally {
+    resume();
+  }
+  await expect(recall).toHaveCount(0);
+  await expect(page.getByTestId('task-tree').getByRole('status')).toContainText(/本次撤回 1|Recalled 1/);
+  expect(writes).toBe(1);
+});
+
 const geometry = (page: Page) => page.evaluate(() => {
   const doc = document.documentElement;
   const chat = document.querySelector('[data-testid="chat-pane"]')!.getBoundingClientRect();
