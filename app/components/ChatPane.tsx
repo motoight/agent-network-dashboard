@@ -246,6 +246,7 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
             preserves its state (draft / scroll / SSE) across drawer
             toggle because the tree position doesn't change. */}
         {ready && <TaskChatPanel key={JSON.stringify([networkId, alias])} alias={alias} onClose={onClose} inline
+          callNodeId={session?.network_id === networkId ? session.node_id : undefined}
           scopeNetworkId={networkId && networkId !== 'all' ? networkId : undefined} />}
       </div>
       {/* Settings drawer — mounts as sibling of TaskChatPanel, scoped
