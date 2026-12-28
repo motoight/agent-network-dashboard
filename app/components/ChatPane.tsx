@@ -20,6 +20,7 @@ import { useNodeLifecycle, useSessions } from '../lib/hooks';
 import type { Session } from './types';
 import { shortModel, shortServer } from '../lib/node-format';
 import { t } from '../lib/ui-lang';
+import { useNetworkId } from '../lib/network-context';
 
 // #Stage B (dashboard 3-col): the persistent right chat column on /nodes.
 // This is ChatPopover with the floating shell stripped: no drag, no resize,
@@ -75,6 +76,7 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
   // useSessions is SWR-cached (same key as NodesView), so no extra
   // network cost.
   // 与 NodesView 同一个 SWR key（lite=1）：两边 key 不一致会导致同一页发起两次请求。
+  const { networkId, ready } = useNetworkId();
   const { sessions } = useSessions({ lite: true });
   const { descriptionByAlias } = useNodeLifecycle();
   const session = sessions.find(s => s.alias === alias);
@@ -243,7 +245,8 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
             it's a SIBLING of the settings drawer, not a child. React
             preserves its state (draft / scroll / SSE) across drawer
             toggle because the tree position doesn't change. */}
-        <TaskChatPanel alias={alias} onClose={onClose} inline />
+        {ready && <TaskChatPanel key={JSON.stringify([networkId, alias])} alias={alias} onClose={onClose} inline
+          scopeNetworkId={networkId && networkId !== 'all' ? networkId : undefined} />}
       </div>
       {/* Settings drawer — mounts as sibling of TaskChatPanel, scoped
           to this aside via positioning='absolute'. session may be

@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import { validId, running, unfinished } from '../lib/task-progress';
 import { useState, useEffect, useRef, useCallback, useMemo, memo, Fragment } from 'react';
 import { AliasAvatar } from './AliasAvatar';
 import { AttachmentBlock, extractAttachments } from './AttachmentBlock';
@@ -28,7 +30,11 @@ import {
   type TaskHistoryCursor,
 } from '../lib/task-history-pagination';
 
+const ChatWork = dynamic(() => import('./ChatWork'), { ssr: false });
+
 interface ChatTask {
+  network_id?: string;
+  from_node_id?: string | null;
   task_id: string;
   from_name: string;
   to_name: string;
@@ -517,6 +523,7 @@ import { useSSE } from '../lib/useSSE';
 import { useNetworkId } from '../lib/network-context';
 import { useHealth, useSessions } from '../lib/hooks';
 import { useMuted } from '../lib/chat-mute';
+import { currentUserAlias } from '../lib/chat-unread-feed';
 import { markChatRead } from '../lib/chat-unread';
 import { readDraft, writeDraft } from '../lib/chat-drafts';
 import { pinyinMatch, usePinyinReady } from '../lib/pinyin-match';
@@ -685,6 +692,21 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
     return false;
   })();
   const [messages, setMessages] = useState<ChatTask[]>([]);
+  const workNetwork = scopeNetworkId || networkId;
+  const workScope = JSON.stringify([workNetwork, alias]);
+  const [work, setWork] = useState<{ scope: string; id: string } | null>(null);
+  // Reuse the loaded page. Never subscribe to a tree for every bubble.
+  const recent = useMemo(() => {
+    if (!inline || !validId(workNetwork) || workNetwork === 'all') return [];
+    return messages.filter(m => m.to_name === alias && validId(m.task_id) &&
+      !m.task_id.startsWith('tmp-') && !isRecalledTask(m) &&
+      (m.network_id === workNetwork || (!m.network_id && scopeNetworkId === workNetwork))).reverse();
+  }, [messages, alias, workNetwork, scopeNetworkId, inline]);
+  const workIds = useMemo(() => new Set(recent.map(m => m.task_id)), [recent]);
+  const signedInAs = currentUserAlias();
+  const current = recent.filter(m => running(m.status)).length;
+  const waiting = recent.filter(m => !running(m.status) && unfinished(m.status)).length;
+  const showWork = (id: string) => setWork({ scope: workScope, id });
   const [input, setInput] = useState('');
   const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
   const [priority, setPriority] = useState('normal');
@@ -1478,7 +1500,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   };
 
   const recallMessage = async (m: ChatTask) => {
-    if (!canRecallDashboardTask(m, isOwnSender(m.from_name))) return;
+    if (!canRecallDashboardTask(m, !m.from_node_id && (isOwnSender(m.from_name) || signedInAs === m.from_name))) return;
     if (recallingIds.has(m.task_id)) return;
     setRecallError(null);
     setRecallingIds(prev => new Set(prev).add(m.task_id));
@@ -1738,6 +1760,21 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   // Inline mode: just the chat content, no panel chrome
   const chatContent = (
     <>
+        {isActive && recent.length > 0 && (
+          <button type="button" data-testid="chat-work-open" aria-haspopup="dialog"
+            aria-expanded={work?.scope === workScope}
+            onClick={() => work?.scope === workScope && !work.id ? setWork(null) : showWork('')}
+            className="flex items-center gap-2 px-4 min-h-11 text-[14px] shrink-0 border-b border-[var(--border)] text-[var(--fg-muted)] hover:bg-[var(--hover-tint)]">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+              <path d="m3 6 2 2 4-5M12 6h9M3 13l2 2 4-5M12 13h9M3 20h18"/>
+            </svg>
+            <span className="font-medium text-[var(--fg)]">{t('对话任务', 'Chat tasks')}</span>
+            {current > 0 && <span className="text-[var(--accent-text)]">{current} {t('执行中', 'running')}</span>}
+            {waiting > 0 && <span>{waiting} {t('待执行', 'waiting')}</span>}
+            <span className="flex-1" />
+            <span>{t('查看', 'View')} ›</span>
+          </button>
+        )}
         {/* Messages area */}
         {/* R12 of #190 mobile polish: the chat scroll surface used
             space-y-3 between task+reply pairs at mobile = 12 px, which
@@ -1854,11 +1891,8 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
             // forwarded a task vs when they themselves sent it from Dashboard.
             // #35：`hub` 不是当前用户。它是 Hub 自己的发送身份（tasks.from_name
             // 的默认值），广播/系统通知走这里；口径统一放在 chat-sender 里。
-            const fromUser = isOwnSender(m.from_name);
-            const senderLabel = senderLabelFor(m.from_name);
-            const senderBadge = fromUser
-              ? null
-              : <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-[11px] text-purple-300 font-medium">↳ {senderLabel}</span>;
+            const fromUser = !m.from_node_id && (isOwnSender(m.from_name) || signedInAs === m.from_name);
+            const senderLabel = fromUser ? t('我', 'You') : m.from_node_id ? m.from_name : senderLabelFor(m.from_name);
             if (event.kind === 'reply') {
               // admin 2026-11-24 —— AI 调 request_secret 回的那条：画成密钥卡，代替兜底文字。
               const secretCard = chatSecretRequestFromMeta(m.meta_json);
@@ -1866,18 +1900,18 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                 <Fragment key={`${m.task_id}:reply`}>
                 {sepEl}
                 <div className="flex justify-start" data-ev={`${m.task_id}:reply`}>
-                  <div title={event.at} className={`group/bubble ${tableStyles.bubble} bg-green-500/8 rounded-2xl rounded-bl-md px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:reply` ? 'ring-2 ring-yellow-400/60' : ''}`}>
+                  <div title={event.at} className={`group/bubble ${tableStyles.bubble} bg-[var(--bg-secondary)] border border-[var(--border)] rounded-2xl rounded-bl-[4px] px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:reply` ? 'ring-2 ring-yellow-400/60' : ''}`}>
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        {m.to_name && <AliasAvatar alias={m.to_name} size={14} />}
+                        {m.to_name && <AliasAvatar alias={m.to_name} size={20} />}
                         <span className="text-[11px] text-[var(--fg)] font-medium truncate">{m.to_name}</span>
-                        <span className="text-[11px] text-[var(--success)]">replied</span>
+                        <span className="text-[12px] text-[var(--success)]">{t('已回复', 'Replied')}</span>
                       </div>
                       <CopyButton text={m.result || ''} label={t('复制回复', 'Copy reply')} />
                     </div>
-                    <div className="mb-2 rounded-lg border-l-2 border-cyan-400/40 bg-[var(--bg)]/50 px-2.5 py-1.5">
+                    <div className="mb-2 rounded-lg border-l-2 border-[var(--accent)]/40 bg-[var(--bg)]/60 px-2.5 py-1.5">
                       <div className="text-[11px] text-[var(--accent-text)]">
-                        引用 {senderLabel} 的任务 · {formatTimestamp(m.created_at)}
+                        {t('引用 ' + senderLabel + ' 的任务', 'Task from ' + senderLabel)} · {formatTimestamp(m.created_at)}
                       </div>
                       <div className="mt-0.5 max-h-10 overflow-hidden text-[11px] leading-5 text-[var(--fg-muted)]">
                         {quotePreview(m.content) || 'No content'}
@@ -1951,10 +1985,11 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                     !
                   </button>
                 )}
-                <div title={m.created_at} className={`group/bubble ${tableStyles.bubble} bg-[var(--accent)]/8 rounded-2xl rounded-br-md px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:task` ? 'ring-2 ring-yellow-400/60' : ''}`}>
+                <div title={m.created_at} className={`group/bubble ${tableStyles.bubble} bg-[var(--accent)]/8 rounded-2xl rounded-br-[4px] px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:task` ? 'ring-2 ring-yellow-400/60' : ''}`}>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className={`text-[11px] font-medium ${fromUser ? 'text-[var(--accent-text)]' : 'text-purple-300'}`}>{senderLabel}</span>
-                    {!fromUser && <span className="text-[11px] text-[var(--fg-dim)]">forwarded to {m.to_name}</span>}
+                    {!fromUser && <AliasAvatar alias={m.from_name} size={20} />}
+                    <span className="text-[12px] text-[var(--accent-text)] font-medium truncate">{senderLabel}</span>
+                    {!fromUser && <span className="text-[12px] text-[var(--fg-muted)] truncate">→ {m.to_name}</span>}
                     <span className="flex-1" />
                     <CopyButton text={m.content || ''} label={t('复制内容', 'Copy message')} />
                   </div>
@@ -1971,6 +2006,11 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                   </div>
                   <div className="flex flex-wrap items-center justify-between mt-1.5 gap-2 sm:gap-3">
                     <StatusBar status={m.status} result={m.result} />
+                    {workIds.has(m.task_id) && (
+                      <button type="button" aria-haspopup="dialog" data-testid={'chat-progress-' + m.task_id}
+                        className="text-[12px] text-[var(--accent-text)] min-h-8 px-1 hover:underline"
+                        onClick={() => showWork(m.task_id)}>{t('进度', 'Progress')} ›</button>
+                    )}
                     <div className="flex items-center gap-2 shrink-0">
                       {/* R4: WeChat send-feedback loop — spinner while the
                           optimistic bubble is still in flight; tap-to-resend
@@ -1998,7 +2038,6 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                           {recallingIds.has(m.task_id) ? t('撤回中…', 'Recalling…') : t('撤回', 'Recall')}
                         </button>
                       )}
-                      {senderBadge}
                     </div>
                   </div>
                   {(() => {
@@ -2258,7 +2297,15 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   );
 
   if (inline) {
-    return <div className="flex flex-col h-full">{chatContent}</div>;
+    return (
+      <div className="flex h-full min-w-0">
+        <div className="flex flex-1 min-w-0 flex-col h-full">{chatContent}</div>
+        {isActive && work?.scope === workScope && (
+          <ChatWork tasks={recent} network={workNetwork} alias={alias} selected={work.id}
+            onSelect={showWork} onClose={() => setWork(null)} onChange={() => void runFetch(HISTORY_PAGE, 12_000)} />
+        )}
+      </div>
+    );
   }
 
   return (

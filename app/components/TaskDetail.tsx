@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { relativeAgo } from '../lib/time';
 import useSWR from 'swr';
 import { AliasAvatar } from './AliasAvatar';
+import { TaskProgress } from './TaskProgress';
 import { EmployeeCard } from './EmployeeCard';
 import { useNetworkId } from '../lib/network-context';
 import { STATUS_CHIP_CLASS as STATUS_CHIP } from '../lib/status';
@@ -112,25 +113,27 @@ export function TaskDetail({
   /** After a successful retry so the parent list can refetch. */
   onRetried?: () => void;
 }) {
+  const { networkId, ready } = useNetworkId();
+  const scope = networkId && networkId !== 'all' ? '&network_id=' + encodeURIComponent(networkId) : '';
   // 🔴 Poll intervals are part of parity: 5s task, 10s events. Do not widen
   // without updating the corresponding cadence assertion.
   const { data: taskData, isLoading, error, mutate: refetchTask } = useSWR<{
     tasks: TaskDetailData[];
   }>(
-    `/api/hub/tasks?task_id=${encodeURIComponent(taskId)}`,
+    ready ? `/api/hub/tasks?task_id=${encodeURIComponent(taskId)}${scope}` : null,
     fetcher,
     { refreshInterval: POLL_TASK_MS },
   );
   const { data: eventsData } = useSWR<{ events: TaskEvent[] }>(
-    `/api/hub/task-events?task_id=${encodeURIComponent(taskId)}&limit=50`,
+    ready ? `/api/hub/task-events?task_id=${encodeURIComponent(taskId)}&limit=50${scope}` : null,
     fetcher,
     { refreshInterval: POLL_EVENTS_MS },
   );
   const [retrying, setRetrying] = useState(false);
-  const { networkId } = useNetworkId();
   const [participant, setParticipant] = useState<{key:string; anchor:DOMRect} | null>(null);
 
-  const task = taskData?.tasks?.[0];
+  const task = taskData?.tasks?.find(row => row.task_id === taskId &&
+    (!scope || !row.network_id || row.network_id === networkId));
   const events = eventsData?.events || [];
   const renderParticipant = (side: 'from' | 'to') => {
     const alias = task?.[`${side}_name`];
@@ -228,12 +231,15 @@ export function TaskDetail({
             {error instanceof Error ? error.message : 'fetch failed'}
           </div>
         )}
-        {!isLoading && !error && !task && (
+        {ready && !isLoading && !error && !task && (
           <div className="text-[var(--fg-muted)] text-sm">任务不存在</div>
         )}
 
         {task && (
           <>
+            {scope &&
+              <TaskProgress network={networkId} taskId={taskId}
+                onChange={() => { void refetchTask(); onRetried?.(); }} />}
             {/* Block 1: Timeline card (parity #1) */}
             <section
               data-testid="task-detail-timeline"
