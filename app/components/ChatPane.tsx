@@ -101,12 +101,11 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
       // drawer would cover the whole page — the exact regression
       // 通信龙's judgment ("settings-as-right-drawer, not 4th column
       // and not fullscreen") is designed to prevent.
+      // AppShell already reserves the mobile navigation and safe area outside this full-height pane.
       // page variant (#mobile two-level nav): full-bleed chat page below md.
-      // pb keeps the composer above the fixed MobileNav (visible < lg) —
-      // same offset AppShell reserves for normal pages.
       className={variant === 'page'
-        ? 'relative flex flex-col w-full min-w-0 h-full bg-[var(--col-chat)] pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0'
-        : 'relative hidden md:flex md:flex-col flex-1 min-w-0 h-full bg-[var(--col-chat)] pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0'}
+        ? 'relative flex flex-col w-full min-w-0 h-full bg-[var(--col-chat)]'
+        : 'relative hidden md:flex md:flex-col flex-1 min-w-0 h-full bg-[var(--col-chat)]'}
     >
       <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[var(--col-line)] bg-[var(--col-chat)] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
