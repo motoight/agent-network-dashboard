@@ -421,7 +421,6 @@ export function NodesView({ initialAlias = null, initialSessions = null }: { ini
   // Desktop auto-selects; mobile deliberately does NOT (the list IS the
   // first screen — auto-select effect above is gated on isDesktop).
   const mobileListLevel = !isDesktop && !chatAlias && !manageView && sessions.length > 0;
-  const mobileChatLevel = !isDesktop && !!chatAlias;
 
   // #Mobile back restores the list scroll position (判据: enter from row
   // ~50, come back, offset ≤200px — snapping to top is the annoying bug).
@@ -980,19 +979,13 @@ export function NodesView({ initialAlias = null, initialSessions = null }: { ini
         </div>
       )}
 
-      {/* (#Stage B's mobile overlay is gone — < md chat is now a full
-          PAGE, rendered as ChatPane variant="page" below. isDesktop
-          still guarantees only ONE chat body is ever mounted.) */}
       </div>
       )}
-      {/* #Stage B: persistent right chat column (md+) — see ChatPane.tsx
-          (ChatPopover minus the floating shell; TaskChatPanel inline body).
-          Switching nodes swaps `alias` in place (no remount). */}
-      {chatAlias && isDesktop && <ChatPane alias={chatAlias} onClose={closeChat} />}
-      {/* #Mobile two-level nav: chat is a full PAGE (not the old overlay).
-          Back arrow and browser back both land on the list (closeChat /
-          popstate) — 判据: 行为一致. */}
-      {mobileChatLevel && <ChatPane alias={chatAlias!} variant="page" onBack={closeChat} onClose={closeChat} />}
+      {/* Keep the same chat mounted across breakpoints so an open task or
+          call survives a resize. ChatPane still keys its body by network and alias. */}
+      {chatAlias && (
+        <ChatPane alias={chatAlias} variant={isDesktop ? 'column' : 'page'} onClose={closeChat} />
+      )}
     </div>
   );
 }
