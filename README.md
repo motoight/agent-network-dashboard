@@ -66,7 +66,7 @@ A minimalist, dual-theme global LLM token audit dashboard designed for full-flee
 - A call requires a personal account and Hub voice task support. Follow up or stop only appears for a confirmed active turn with control enabled. Hanging up ends audio and leaves the task in chat. The web version uses turn-by-turn confirmation and has no always-on listening.
 - Use **Command** in the node list, Tasks, or the studio to brief a team lead or the network coordinator. Projects provide context. Review flagged actions before sending and track the returned task in place. Requires a personal login and a compatible Hub. Network admins can set a missing default without submitting the draft.
 - Choose **Chat tasks** to see running and waiting work in the loaded conversation, or **Progress** on a message to see the assignee and subtasks. Use the side panel while typing on wide screens. Narrow screens open a drawer and keep your draft.
-- Open **Full details** to see the timeline and history. With a compatible Hub, you can confirm recall of unfinished work or retry and transfer an eligible task that never started. The Hub checks access and current task state. Earlier replies stay available.
+- Open **Full details** to see the timeline and history. With a compatible Hub, you can confirm recall of unfinished work or retry and transfer an eligible task that never started. Waiting tasks can be transferred only when the Hub offers a handoff. The Hub checks access and current task state. Earlier replies stay available.
 - Inspect and manage node lifecycle, config, rules, skills, files, secrets, and logs from one surface.
 
 ### 5. Unified Operations Console

@@ -10,6 +10,8 @@ export type TreeRow = {
   preview: string;
   recall?: boolean;
   revision?: string;
+  queueState?: 'not_started' | 'transferred' | 'requeued' | 'waiting';
+  retry?: boolean;
   transfer?: boolean;
 };
 export type TaskTree = {
@@ -40,10 +42,11 @@ export function preview(v: unknown) {
   return clean(v, 140);
 }
 
-function permissions(n: Record<string, unknown>, status: string) {
+function queueInfo(n: Record<string, unknown>, status: string):
+    Pick<TreeRow, 'recall' | 'revision' | 'queueState' | 'retry' | 'transfer'> {
   const q = object(n.queue) ? n.queue : null;
   if (n.started_at || n.recalled_at || n.uncertain || n.late || n.runtime_submitted_at || n.consumed_at ||
-      n.turn_id || n.thread_id || q?.outcome || q?.uncertain || n.execution_state === 'uncertain' ||
+      n.turn_id || n.thread_id || q?.uncertain || n.execution_state === 'uncertain' ||
       (object(n.diagnostic) && n.diagnostic.state === 'uncertain') ||
       ['thinking', 'tool', 'responding', 'uncertain'].includes(String(n.stage))) return {};
   if (n.queue != null) {
@@ -52,13 +55,27 @@ function permissions(n: Record<string, unknown>, status: string) {
       .map(s => typeof s === 'string' ? Date.parse(s) : NaN);
     if (!(reported >= queued && deadline >= queued) || (q.waiting_ahead != null &&
       (!Number.isSafeInteger(q.waiting_ahead) || Number(q.waiting_ahead) < 0))) return {};
-    if (q.phase === 'not_started') {
-      if (status === 'failed' && q.guarded === true && typeof q.receipt_id === 'string' &&
-          /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(q.receipt_id) &&
-          Array.isArray(q.actions) && q.actions.includes('retry')) {
-        return { revision: q.receipt_id, transfer: q.actions.includes('transfer') && validId(n.to_node_id) };
-      }
+    const revision = q.guarded === true && typeof q.receipt_id === 'string' &&
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(q.receipt_id) ? q.receipt_id : undefined;
+    const allowed = Array.isArray(q.actions) ? q.actions : [];
+    const transfer = allowed.includes('transfer') && validId(n.to_node_id);
+    if (q.outcome) {
+      // A successful replacement closes the original as failed. Keep the
+      // status for totals, but show what happened on this row.
+      if (status === 'failed' && q.phase === 'not_started' && revision &&
+          (q.outcome === 'transferred' || q.outcome === 'requeued')) return { queueState: q.outcome };
       return {};
+    }
+    if (q.phase === 'not_started') {
+      if (status !== 'failed' || !revision) return {};
+      return allowed.includes('retry')
+        ? { queueState: 'not_started', revision, retry: true, transfer } : { queueState: 'not_started' };
+    }
+    // The Hub rechecks the deadline and the pending delivery. A waiting
+    // handoff must never grant a retry, even when a new recipient is available.
+    if (q.phase === 'attention' && revision && transfer && deadline > reported &&
+        ['created', 'delivered', 'queued', 'pending'].includes(status) && !n.result_preview) {
+      return { queueState: 'waiting', recall: true, revision, transfer: true };
     }
   }
   return pending.has(status) && !n.result_preview ? { recall: true } : {};
@@ -76,10 +93,12 @@ export function parseTree(payload: unknown, taskId: string, network: string): Ta
     if (!object(n) || depth > 3 || n.depth !== depth || n.network_id !== network ||
         !validId(n.task_id) || seen.has(n.task_id) || typeof n.status !== 'string' || !/^[a-z_]{1,32}$/.test(n.status)) return;
     seen.add(n.task_id);
+    const info = depth ? queueInfo(n, n.status) : {};
     rows.push({
       id: n.task_id, depth, alias: clean(n.to_name, 100), node: validId(n.to_node_id) ? n.to_node_id : '',
-      status: n.status, preview: preview(n.result_preview) || preview(n.content_preview),
-      ...(depth ? permissions(n, n.status) : {}),
+      status: n.status, preview: info.queueState ? preview(n.content_preview) || preview(n.result_preview)
+        : preview(n.result_preview) || preview(n.content_preview),
+      ...info,
     });
     for (const child of children) if (object(child) && child.parent_task_id === n.task_id) add(child, depth + 1);
   }
@@ -113,7 +132,7 @@ export function intervention(tree: TaskTree, input: unknown) {
   if (input.action === 'recall' && row.recall) return { path: path + '/recall', body: {} };
   if (!row.revision || input.revision !== row.revision) return null;
   const body = { receipt_id: row.revision, confirm: true };
-  if (input.action === 'retry') return { path: path + '/queue/retry', body };
+  if (input.action === 'retry' && row.retry) return { path: path + '/queue/retry', body };
   if (input.action === 'transfer' && row.transfer && validId(input.target) && input.target !== row.node) {
     return { path: path + '/queue/transfer', body: { ...body, target_node_id: input.target } };
   }

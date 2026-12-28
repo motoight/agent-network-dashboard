@@ -66,6 +66,37 @@ test('a guarded, unused not-started receipt is required to retry or transfer', (
     assert.equal(intervention(read([{...failed,queue:{...receipt,...invalid}}],1)!,input), null);
   }
 });
+test('a waiting handoff never enables retry and disappears as soon as the Hub withdraws it', () => {
+  const input = { action:'transfer', id:'b', node:'n_b', confirm:true, target:'n_next', revision:receipt.receipt_id };
+  const waiting = { ...receipt, phase:'attention', actions:['transfer'], waiting_ahead:1,
+    deadline_at:'2026-11-01T12:15:00Z' };
+  const tree = read([{ ...sub, queue:waiting }])!;
+  assert.equal(intervention(tree,input)?.path, '/api/tasks/b/queue/transfer');
+  assert.equal(intervention(tree,{...input,action:'retry'}), null);
+  assert.equal(intervention(tree,{...input,action:'recall'})?.path, '/api/tasks/b/recall');
+  for (const change of [{actions:[]}, {actions:['retry']}, {guarded:false}, {phase:'waiting'}, {outcome:'used'},
+    {deadline_at:waiting.queued_at}, {receipt_id:'invalid'}, {receipt_id:receipt.receipt_id.replace('01','09')}]) {
+    assert.equal(intervention(read([{...sub,queue:{...waiting,...change}}])!,input),null);
+  }
+  for (const state of [{ status:'running' }, { status:'acked' }, { started_at:'now' }, { result_preview:'done' }]) {
+    assert.equal(intervention(read([{...sub,queue:waiting,...state}])!,input),null);
+  }
+});
+
+test('replacement receipts keep the task name and do not turn real failures into handoffs', () => {
+  for (const outcome of ['transferred', 'requeued']) {
+    const tree = read([{...failed,content_preview:'Check stock',result_preview:'Queue ended',queue:{...receipt,outcome}}],1)!;
+    assert.equal(tree.terminal,1);
+    assert.equal(tree.rows[1].status,'failed');
+    assert.equal(tree.rows[1].queueState,outcome);
+    assert.equal(tree.rows[1].preview,'Check stock');
+    assert.equal(tree.rows[1].revision,undefined);
+  }
+  assert.equal(read([failed],1)!.rows[1].queueState,'not_started');
+  assert.equal(read([{...failed,queue:null}],1)!.rows[1].queueState,undefined);
+  assert.equal(read([{...failed,queue:{...receipt,outcome:'transferred',guarded:false}}],1)!.rows[1].queueState,undefined);
+});
+
 test('only other idle recipients from the selected network are candidates', () => {
   const idle = { status:'idle', node_id:'n_next', alias:'Proofreader', network_id:network };
   assert.deepEqual(idleRecipients([idle, idle, null, {...idle, node_id:'n_b'},
