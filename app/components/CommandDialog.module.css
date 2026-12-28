@@ -1,0 +1,51 @@
+.dialog {
+  padding: 0;
+  margin: auto;
+  inline-size: min(520px, calc(100vw - 24px));
+  max-inline-size: none;
+  max-block-size: calc(100dvh - 36px);
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  box-shadow: 0 20px 65px rgb(0 0 0 / 16%);
+}
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog::backdrop { background: rgb(12 18 27 / 38%); }
+.top, .footer, .route { display: flex; gap: 8px; align-items: center; }
+.top, .footer { flex: none; padding: 14px 20px; }
+.top { justify-content: space-between; padding-bottom: 0; }
+.top h2 { font-size: 16px; font-weight: 600; }
+.top button { font-size: 20px; color: var(--fg-muted); }
+.body { min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; padding: 12px 20px 18px; }
+.route { color: var(--fg-muted); flex-wrap: wrap; font-size: 12px; }
+.route strong { font-size: 14px; color: var(--fg); }
+.dialog button { min-height: 36px; padding: 6px 12px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+.dialog button:disabled { opacity: .58; cursor: default; }
+.dialog button:enabled:hover { background: var(--hover-tint); }
+.body textarea, .body select {
+  width: 100%; min-width: 0; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg-secondary); color: var(--fg);
+}
+.body textarea { min-height: 90px; resize: vertical; }
+.dialog :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.body small, .choices label, .setup label { display: grid; gap: 6px; color: var(--fg-muted); font-size: 12px; }
+.choices, .setup { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: end; gap: 10px; }
+.setup { grid-template-columns: minmax(0,1fr) auto; }
+.body > div > button, .body > a, .setup button { color: var(--accent-text); }
+.body > div > button { padding-inline: 0; }
+.body > p[role=alert], .warn { padding: 12px; border-radius: 8px; background: var(--hover-tint); border-inline-start: 3px solid #cd8521; }
+.warn strong { display: block; margin-bottom: 4px; }
+.copy { white-space: pre-wrap; }
+.footer { justify-content: flex-end; border-top: 1px solid var(--border); }
+.footer .primary, .footer .primary:enabled:hover { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.footer .primary:enabled:hover { filter: brightness(.94); }
+@media (max-width: 520px) {
+  .dialog { inline-size: 100%; margin: auto auto 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .dialog button { min-height: 44px; }
+  .body textarea, .body select { font-size: 16px; }
+  .choices, .setup { grid-template-columns: minmax(0,1fr); }
+}

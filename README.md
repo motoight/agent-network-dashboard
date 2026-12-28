@@ -62,6 +62,7 @@ A minimalist, dual-theme global LLM token audit dashboard designed for full-flee
 
 - Three-column real-time chat workspace with live task execution streams, attachment rendering, unread tracking, and keyboard navigation (`⌘K` Command Palette).
 - In chat, use the arrows or swipe to see more columns in a wide table. Expand the five-row preview or open the table full screen. Markdown and CSV copy the entire table, including hidden rows.
+- Use **Command** in the node list, Tasks, or the studio to brief a team lead or the network coordinator. Projects provide context. Review flagged actions before sending and track the returned task in place. Requires a personal login and a compatible Hub. Network admins can set a missing default without submitting the draft.
 - Choose **Chat tasks** to see running and waiting work in the loaded conversation, or **Progress** on a message to see the assignee and subtasks. Use the side panel while typing on wide screens. Narrow screens open a drawer and keep your draft.
 - Open **Full details** to see the timeline and history. With a compatible Hub, you can confirm recall of unfinished work or retry and transfer an eligible task that never started. The Hub checks access and current task state. Earlier replies stay available.
 - Inspect and manage node lifecycle, config, rules, skills, files, secrets, and logs from one surface.
