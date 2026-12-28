@@ -156,6 +156,28 @@ for (const width of [390, 1440]) {
   });
 }
 
+for (const width of [390, 900]) {
+  test('chat only reserves the mobile navigation once at ' + width + 'px', async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await login(context);
+    await mockHub(page);
+    await page.goto(BASE + '/nodes/fit-1');
+    await expect(scroller(page)).toBeVisible();
+    const editor = pane(page).locator('textarea').last();
+    await editor.fill('Keep this draft');
+    const gap = await editor.evaluate(el => {
+      const nav = document.querySelector('[data-app-shell-nav="mobile"]')!.getBoundingClientRect();
+      return nav.top - el.getBoundingClientRect().bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(80);
+    await pane(page).getByTestId('chat-work-open').click();
+    await expect(pane(page).getByTestId('chat-work')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveValue('Keep this draft');
+  });
+}
+
 const geometry = (page: Page) => page.evaluate(() => {
   const doc = document.documentElement;
   const chat = document.querySelector('[data-testid="chat-pane"]')!.getBoundingClientRect();
