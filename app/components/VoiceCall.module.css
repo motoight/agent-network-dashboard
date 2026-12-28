@@ -1,0 +1,34 @@
+.call {
+  max-height: min(54dvh, 390px);
+  overflow: auto;
+  flex-shrink: 0;
+  padding: 10px 16px 14px;
+  background: var(--bg-secondary);
+  color: var(--fg);
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.head, .controls, .receipt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.head strong { display: flex; align-items: center; margin-right: auto; gap: 8px; }
+.head strong span { width: 8px; height: 8px; background: var(--fg-muted); border-radius: 50%; }
+.head strong span[data-live=true] { background: #249967; box-shadow: 0 0 0 5px rgb(36 153 103 / 12%); }
+.call button { min-height: 36px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 12px; color: var(--accent-text); }
+.call button:disabled { opacity: .55; cursor: default; }
+.call button:enabled:hover { background: var(--hover-tint); }
+.call button.end { background: #b62938; color: white; }
+.call button.send { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.call button.send:enabled:hover, .call button.end:enabled:hover { filter: brightness(.92); }
+.call :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.controls { margin-top: 8px; }
+.controls textarea { flex: 1 1 180px; line-height: 1.5; padding: 7px 10px; min-width: 0; border: 1px solid var(--border); background: var(--bg); border-radius: 8px; resize: none; }
+.receipt { margin-block: 6px; background: var(--hover-tint); padding: 2px 6px; border-radius: 8px; }
+.receipt p { min-width: 0; flex: 1 1 220px; }
+.call small { display: block; color: var(--fg-muted); margin-top: 6px; line-height: 1.5; font-size: 12px; }
+@container (max-width: 500px) {
+  .call button { min-height: 42px; }
+  .controls textarea { flex-basis: 100%; font-size: 16px; }
+  .controls .send { margin-left: auto; }
+  .receipt p { order: 2; flex-basis: 100%; padding: 0 6px 8px; }
+}

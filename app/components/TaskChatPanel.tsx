@@ -30,6 +30,7 @@ import {
   type TaskHistoryCursor,
 } from '../lib/task-history-pagination';
 
+const VoiceCall = dynamic(() => import('./VoiceCall'), { ssr: false });
 const ChatWork = dynamic(() => import('./ChatWork'), { ssr: false });
 
 interface ChatTask {
@@ -613,6 +614,7 @@ interface TaskChatPanelProps {
   autoFocus?: boolean;
   /** Embedded scenes bind history, SSE and sends to the selected network. */
   scopeNetworkId?: string;
+  callNodeId?: string;
 }
 
 /** P0 chat batch (Vincent: 长消息=无排版文字墙): message bodies taller than
@@ -664,7 +666,7 @@ function CollapsibleText({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, keyboardActive, autoFocus = true, scopeNetworkId }: TaskChatPanelProps) {
+export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, keyboardActive, autoFocus = true, scopeNetworkId, callNodeId }: TaskChatPanelProps) {
   const isActive = active !== false;
   const ownsKeyboard = isActive && keyboardActive !== false;
   const { networkId } = useNetworkId();
@@ -704,6 +706,9 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   }, [messages, alias, workNetwork, scopeNetworkId, inline]);
   const workIds = useMemo(() => new Set(recent.map(m => m.task_id)), [recent]);
   const signedInAs = currentUserAlias();
+  const [inCall, setInCall] = useState('');
+  const callScope = inline && validId(callNodeId) && scopeNetworkId && scopeNetworkId !== 'all'
+    ? JSON.stringify([signedInAs, scopeNetworkId, alias, callNodeId]) : '';
   const current = recent.filter(m => running(m.status)).length;
   const waiting = recent.filter(m => !running(m.status) && unfinished(m.status)).length;
   const showWork = (id: string) => setWork({ scope: workScope, id });
@@ -1616,6 +1621,9 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   // 不新开接口：附件那条路已经有 12 MiB 限制、429 文案、失败气泡，语音没有理由另起一套。
   // 编码：Chrome/Firefox 用 webm/opus；Safari 只有 audio/mp4，故按 isTypeSupported 逐个试。
   const [recording, setRecording] = useState(false);
+  const [requestingMic, setRequestingMic] = useState(false);
+  const pendingMic = useRef<AbortController | null>(null);
+  const callOpen = !!callScope && inCall === callScope && isActive;
   const [recSeconds, setRecSeconds] = useState(0);
   const [recError, setRecError] = useState('');
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -1633,14 +1641,19 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   };
 
   const startRecording = async () => {
+    if (callOpen || pendingMic.current || recorderRef.current) return;
     setRecError('');
     if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined'
       || !navigator.mediaDevices?.getUserMedia) {
       setRecError(t('这个浏览器不支持录音', 'Recording is not supported in this browser'));
       return;
     }
+    const permission = pendingMic.current = new AbortController();
+    setRequestingMic(true);
+    let acquired: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = acquired = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (permission.signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
       const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
       const mime = types.find(type => MediaRecorder.isTypeSupported?.(type)) || '';
       const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -1674,15 +1687,21 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
         });
       }, 1000);
     } catch (err) {
+      acquired?.getTracks().forEach(track => track.stop());
+      recorderRef.current = null;
       // 权限被拒 / 没有麦克风：把原因写出来，不要按钮点了没反应。
       const name = (err as { name?: string })?.name || '';
       setRecError(name === 'NotAllowedError'
         ? t('麦克风权限被拒，请在浏览器设置里允许', 'Microphone permission denied')
         : t('没有可用的麦克风', 'No microphone available'));
+    } finally {
+      pendingMic.current = null;
+      if (!permission.signal.aborted) setRequestingMic(false);
     }
   };
 
   useEffect(() => () => {
+    pendingMic.current?.abort();
     // 组件卸载时停止录音与计时，避免离开面板后麦克风还开着。
     if (recTimerRef.current) clearInterval(recTimerRef.current);
     const rec = recorderRef.current;
@@ -1760,11 +1779,12 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   // Inline mode: just the chat content, no panel chrome
   const chatContent = (
     <>
-        {isActive && recent.length > 0 && (
+        {isActive && ((!!callScope && !callOpen) || recent.length > 0) && <div className="flex items-center min-h-11 shrink-0 border-b border-[var(--border)]">
+        {recent.length > 0 && (
           <button type="button" data-testid="chat-work-open" aria-haspopup="dialog"
             aria-expanded={work?.scope === workScope}
             onClick={() => work?.scope === workScope && !work.id ? setWork(null) : showWork('')}
-            className="flex items-center gap-2 px-4 min-h-11 text-[14px] shrink-0 border-b border-[var(--border)] text-[var(--fg-muted)] hover:bg-[var(--hover-tint)]">
+            className="flex flex-1 min-w-0 items-center gap-1.5 md:gap-2 px-2 md:px-4 min-h-11 text-xs md:text-[14px] text-[var(--fg-muted)] hover:bg-[var(--hover-tint)]">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
               <path d="m3 6 2 2 4-5M12 6h9M3 13l2 2 4-5M12 13h9M3 20h18"/>
             </svg>
@@ -1772,9 +1792,22 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
             {current > 0 && <span className="text-[var(--accent-text)]">{current} {t('执行中', 'running')}</span>}
             {waiting > 0 && <span>{waiting} {t('待执行', 'waiting')}</span>}
             <span className="flex-1" />
-            <span>{t('查看', 'View')} ›</span>
+            <span className="hidden lg:inline">{t('查看', 'View')} ›</span>
           </button>
         )}
+        {callScope && !callOpen && <button type="button" data-testid="chat-call-open"
+          disabled={recording || requestingMic} title={recording || requestingMic ? t('请先结束录音', 'Finish recording first') : t('语音通话', 'Voice call')}
+          className="inline-flex items-center justify-center shrink-0 ml-auto gap-1.5 min-h-11 px-3 text-[var(--accent-text)] hover:bg-[var(--hover-tint)] text-xs md:text-[14px] font-medium"
+          onClick={() => setInCall(callScope)}>
+          <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2C10 21 3 14 3 5a2 2 0 0 1 2-2Z"/>
+          </svg>
+          {t('通话', 'Call')}
+        </button>}
+        </div>}
+        {callOpen &&
+          <VoiceCall key={callScope} network={workNetwork} node={callNodeId!} alias={alias} close={() => setInCall('')}
+            refresh={() => void runFetch(HISTORY_PAGE, 12_000)} show={showWork} />}
         {/* Messages area */}
         {/* R12 of #190 mobile polish: the chat scroll surface used
             space-y-3 between task+reply pairs at mobile = 12 px, which
@@ -2210,7 +2243,8 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                   aria-label={recording ? t('停止录音', 'Stop recording') : t('录一段语音', 'Record voice message')}
                   aria-pressed={recording}
                   data-testid="chat-voice-toggle"
-                  title={recording ? t('停止录音', 'Stop recording') : t('录一段语音', 'Record voice message')}
+                  disabled={callOpen || requestingMic}
+                  title={callOpen ? t('请先挂断通话', 'End your call first') : recording ? t('停止录音', 'Stop recording') : t('录一段语音', 'Record voice message')}
                   className={`inline-flex min-h-[44px] min-w-[44px] -my-3 items-center justify-center rounded sm:min-h-0 sm:min-w-0 sm:m-0 sm:p-1 relative before:absolute before:-inset-1 before:content-[''] cursor-pointer hover:bg-[var(--accent)]/10 ${recording ? 'text-[var(--danger)]' : 'text-[var(--fg-dim)] hover:text-[var(--accent-text)]'}`}
                 >
                   {recording ? (
