@@ -1,5 +1,6 @@
 'use client';
 
+import { CommandEntry } from '../components/CommandEntry';
 import {
   Suspense,
   useCallback,
@@ -350,6 +351,7 @@ function TasksViewInner({ initialSelectedId = null }: { initialSelectedId?: stri
                 {tasksScoped.length} / {totalSaturated ? '≥' : ''}{count}
               </span>
             )}
+            <div className="ml-auto"><CommandEntry /></div>
           </div>
 
           {tasks.length > 0 && (

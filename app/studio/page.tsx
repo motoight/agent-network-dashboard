@@ -1,5 +1,6 @@
 'use client';
 
+import { CommandEntry } from '../components/CommandEntry';
 import { useEffect, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { useNetworkId } from '../lib/network-context';
@@ -156,6 +157,7 @@ function Studio({ network }: { network: string }) {
           {['全部','进行中','已交付'][i]} {cards.data ? rows.filter(c=>!value || c.column===value).length : '—'}
         </button>)}
       </div></>}
+      <CommandEntry />
       <button type="button" disabled={!mesId} aria-pressed={requested} onClick={() => switchTo(requested ? previous : mesId!)}>MES 实景</button>
       <span role="status">{mode} · {recovering ? '自动重试' : live ? stream || '连接中' : '自动同步'} · {panorama ? `${members.filter(n=>n.status && !muted({state:n.status})).length}/${members.length}` : `${staff.filter(p=>!muted(p)).length}/${staff.length}`} 在线</span>
     </header>
