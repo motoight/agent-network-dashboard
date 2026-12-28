@@ -72,8 +72,14 @@ function useProgress(url: string) {
   return { view, refresh: useCallback(() => refresh.current(), []) };
 }
 
-export function TaskState({ status }: { status: string }) {
+export function TaskState({ status, queueState }: Pick<TreeRow, 'status' | 'queueState'>) {
   const t = useT();
+  if (queueState) {
+    const label = { transferred: t('已转交', 'Transferred'), requeued: t('已重新排队', 'Requeued'),
+      not_started: t('未开工', 'Not started'), waiting: t('排队中', 'Waiting') }[queueState];
+    return <span className={styles.status}
+      data-state={queueState === 'not_started' || queueState === 'waiting' ? 'waiting' : 'ended'}>{label}</span>;
+  }
   const state = running(status) ? 'active' : unfinished(status) ? 'waiting' : status === 'failed' ? 'failed' : 'ended';
   const label = STATUS_LABEL[status] ?? ({ started: '运行中', pending: '等待中' } as Record<string, string>)[status];
   return <span className={styles.status} data-state={state}>{label ? t(label, status) : t('状态未知', 'Unknown')}</span>;
@@ -171,7 +177,7 @@ function Progress({ network, taskId, onChange }: Props) {
     if (!row.depth && active.length) actions.push('tree');
     if (row.recall) actions.push('recall');
     if (row.revision && !used.includes(row.revision)) {
-      actions.push('retry');
+      if (row.retry) actions.push('retry');
       if (row.transfer) actions.push('transfer');
     }
     if (!actions.length) return null;
@@ -223,7 +229,7 @@ function Progress({ network, taskId, onChange }: Props) {
         <div className={styles.person}>
           <AliasAvatar alias={row.alias} size={26} />
           <strong>{row.alias || '—'}</strong>
-          <TaskState status={row.status} />
+          <TaskState status={row.status} queueState={row.queueState} />
         </div>
         {!!row.preview && <p>{row.preview}</p>}
         {controls(row)}
