@@ -8,6 +8,8 @@ Format: chronological release notes; each entry lists what *changed for a user* 
 
 ## Unreleased
 
+- 调整窗口宽度或展开折叠屏时，聊天保留当前任务、待确认的操作和通话面板。
+
 - 对仍在排队的分工，Hub 确认允许后可转交给空闲员工。这时不会显示「重试」。交接后原记录保留任务内容，标明「已转交」。
 
 - 手机和平板聊天去掉重复的底部导航留白，输入框上方可以看到更多对话。

@@ -4,7 +4,7 @@ const BASE = process.env.TEST_URL || 'http://localhost:3100';
 
 // Stage B — persistent right chat pane on /nodes + /nodes/[alias] routing.
 // Guarantees under test:
-//   1. Clicking a node renders the chat INLINE in a persistent right pane
+//   1. Choosing chat from a node profile renders it in a persistent right pane
 //      (no full-screen overlay on desktop), and the URL becomes
 //      /nodes/<encoded alias> without a page reload.
 //   2. Clicking another node swaps the pane in place — still exactly ONE
@@ -12,10 +12,17 @@ const BASE = process.env.TEST_URL || 'http://localhost:3100';
 //   3. /nodes/<alias> direct load (deep link) opens with that node selected;
 //      Chinese aliases decode exactly once.
 //   4. Close returns to /nodes and unselects.
-//   5. < 768px falls back to the pre-B behavior: full-screen overlay,
-//      no right pane.
+//   5. < 768px replaces the conversation list with a full chat page.
 //   6. #492 hook invariance: the pane adds ZERO [data-node-card] /
 //      [data-node-alias] elements — exact-count assertions stay valid.
+
+// Network selection happens before the scoped fixtures can load.
+test.use({ serviceWorkers: 'block' });
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/hub/networks**', r => r.fulfill({ json: {
+    networks: [{ network_id: 'net_x', network_name: 'Chat tests' }],
+  } }));
+});
 
 const CN_ALIAS = '通测中文马';
 
@@ -101,15 +108,23 @@ async function manageMode(page: Page) {
 const pane = (page: Page) => page.locator('[data-testid="chat-pane"]');
 const card = (page: Page, alias: string) => page.locator(`[data-node-card][data-node-alias="${alias}"]`);
 
+// Manage view opens the employee's profile. The conversation rail still opens chat directly.
+async function chatFromCard(page: Page, alias: string) {
+  await card(page, alias).click();
+  const profile = page.getByRole('dialog', { name: '数字员工名片' });
+  await profile.getByRole('link', { name: '发消息 / 派任务' }).click();
+  await expect(profile).toHaveCount(0);
+}
+
 test.describe('Stage B — persistent chat pane + /nodes/[alias] routing', () => {
-  test('clicking a node renders chat inline in the right pane and rewrites the URL', async ({ page, context }) => {
+  test('opening chat from a profile shows it inline in the right pane and rewrites the URL', async ({ page, context }) => {
     await login(context);
     await mockCommon(page);
     await manageMode(page);
     await page.goto(`${BASE}/nodes`);
     await expect(card(page, 'stage-b-1')).toBeVisible({ timeout: 15000 });
 
-    await card(page, 'stage-b-1').click();
+    await chatFromCard(page, 'stage-b-1');
     await expect(pane(page)).toBeVisible();
     await expect(pane(page)).toHaveAttribute('data-chat-alias', 'stage-b-1');
     // Inline, not overlay: the overlay shell's slide-in drawer must NOT exist.
@@ -127,7 +142,7 @@ test.describe('Stage B — persistent chat pane + /nodes/[alias] routing', () =>
     await page.goto(`${BASE}/nodes`);
     await expect(card(page, 'stage-b-1')).toBeVisible({ timeout: 15000 });
 
-    await card(page, 'stage-b-1').click();
+    await chatFromCard(page, 'stage-b-1');
     await expect(pane(page)).toHaveAttribute('data-chat-alias', 'stage-b-1');
     // #Stage C: once selected the table is gone — switching happens via the
     // rail (the WeChat gesture this whole track is about).
@@ -200,7 +215,10 @@ test.describe('Stage B — persistent chat pane + /nodes/[alias] routing', () =>
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE}/nodes`);
     const scroll = page.locator('[data-testid="node-list-scroll"]');
-    await expect(page.locator('[data-node-list-item]')).toHaveCount(60, { timeout: 15000 });
+    // The list virtualizes off-screen rows. Mount the last window before selecting row 50.
+    await expectFirstWindow(page);
+    await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(scroll).toHaveAttribute('data-virtual-end', String(WIDE_N));
 
     const target = page.locator('[data-node-list-item][data-node-list-alias="stage-d-50"]');
     await target.scrollIntoViewIfNeeded();
@@ -274,7 +292,7 @@ test.describe('Stage B — persistent chat pane + /nodes/[alias] routing', () =>
     await expect(card(page, 'stage-b-1')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-node-card]')).toHaveCount(3);
 
-    await card(page, 'stage-b-1').click();
+    await chatFromCard(page, 'stage-b-1');
     await expect(pane(page)).toBeVisible();
     // Direction 2: selected state renders ZERO table cards — the middle
     // column yields to the chat — while the rail still lists everything.
@@ -296,7 +314,7 @@ test.describe('Stage B — persistent chat pane + /nodes/[alias] routing', () =>
     await expect(card(page, 'stage-b-1')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-testid="node-list-rail"]')).toHaveCount(0);
 
-    await card(page, 'stage-b-1').click();
+    await chatFromCard(page, 'stage-b-1');
     // list+chat layout NEEDS the rail — it's the only way to switch nodes.
     await expect(page.locator('[data-testid="node-list-rail"]')).toBeVisible();
     await expect(pane(page)).toBeVisible();
@@ -318,6 +336,13 @@ test.describe('Stage B — persistent chat pane + /nodes/[alias] routing', () =>
 // 1px rgba(255,255,255,0.06) between them.
 // ─────────────────────────────────────────────────────────────────────
 const WIDE_N = 60;
+async function expectFirstWindow(page: Page) {
+  const rail = page.getByTestId('node-list-rail');
+  await expect(rail.getByText(new RegExp(`^(?:节点|Nodes ·) ${WIDE_N}$`, 'i'))).toBeVisible({ timeout: 15000 });
+  await expect(rail.locator('[data-node-list-alias="stage-d-1"]')).toBeInViewport();
+  expect(await rail.locator('[data-node-list-item]').count()).toBeLessThan(WIDE_N);
+}
+
 const WIDE_STATUS = {
   sessions: Array.from({ length: WIDE_N }, (_, i) => ({
     alias: `stage-d-${i + 1}`, status: 'idle', network_id: 'net_x',
@@ -356,7 +381,7 @@ test.describe('Stage D — per-column scrolling, page never scrolls', () => {
     await mockWide(page);
     await page.goto(`${BASE}/nodes/stage-d-1`);
     await expect(pane(page)).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('[data-node-list-item]')).toHaveCount(WIDE_N);
+    await expectFirstWindow(page);
 
     // 1. The DOCUMENT is not the scroller: page height ≈ viewport height.
     // Poll: the HealthBanner mounts on SWR resolve and the page height
@@ -383,6 +408,7 @@ test.describe('Stage D — per-column scrolling, page never scrolls', () => {
     // …and it reaches the LAST node (通信龙 判据: don't swap "page can't
     //    scroll" in for "rail can't scroll either").
     await railScroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(railScroll).toHaveAttribute('data-virtual-end', String(WIDE_N));
     await expect(page.locator(`[data-node-list-item][data-node-list-alias="stage-d-${WIDE_N}"]`)).toBeInViewport();
 
     // 3. With the rail scrolled to the bottom, the chat pane has not moved.

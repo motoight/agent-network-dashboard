@@ -178,6 +178,37 @@ for (const width of [390, 900]) {
   });
 }
 
+test('task confirmation survives a change between phone and desktop layouts', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(context);
+  const tasks = makeTasks(1);
+  tasks[0].status = 'running';
+  tasks[0].result = '';
+  await mockHub(page, tasks);
+  let writes = 0;
+  await page.route('**/api/hub/tasks/fit-0/tree**', route => {
+    if (route.request().method() !== 'GET') writes++;
+    const row = { id: 'fit-0', alias: 'fit-1', depth: 0, node: 'n1', status: 'running' };
+    return route.fulfill({ json: { rows: [row], total: 0, terminal: 0, truncated: false } });
+  });
+  await page.goto(BASE + '/nodes/fit-1');
+  const editor = pane(page).locator('textarea').last();
+  await editor.fill('Check the delivery window');
+  await page.getByTestId('chat-progress-fit-0').click();
+  await page.getByTestId('tree-tree-fit-0').click();
+  const panel = page.getByTestId('chat-work');
+  for (const width of [390, 1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(panel).toHaveAttribute('data-docked', String(width === 1440));
+    await expect(panel.getByTestId('tree-confirm')).toBeVisible();
+    await expect(pane(page)).toHaveCount(1);
+  }
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(editor).toHaveValue('Check the delivery window');
+  expect(writes).toBe(0);
+});
+
 test('chat blocks repeat actions until the recalled task is read back', async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(context);
