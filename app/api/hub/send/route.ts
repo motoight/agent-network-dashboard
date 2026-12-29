@@ -6,6 +6,8 @@ import {
   requireDashboardAuth,
 } from '@/app/lib/dashboard-auth';
 import { hubFetch } from '@/app/lib/hub';
+import { uploadMeta } from '@/app/lib/next-message';
+import { validId } from '@/app/lib/task-progress';
 import {
   HubDefinitiveError,
   HubDeliveryUnknownError,
@@ -32,7 +34,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const { alias, task, priority, attachments, network_id, request_id } = await req.json();
+    const { alias, task, priority, attachments, network_id, request_id, attachment_route } = await req.json();
     if (typeof alias !== 'string' || !alias.trim() || typeof task !== 'string' || !task.trim()) {
       return Response.json({ ok: false, error: 'invalid_request', detail: 'alias and task are required' }, { status: 400 });
     }
@@ -80,6 +82,8 @@ export async function POST(req: Request) {
             meta: {
               client_request_id: clientRequestId,
               source: 'dashboard-chat',
+              ...(userToken?.startsWith('utok_') && validId(network_id) && network_id !== 'all'
+                ? uploadMeta(attachment_route, attachments, task) : {}),
               ...(Array.isArray(attachments) && attachments.length ? { attachments } : {}),
             },
             ...(networkId ? { network_id: networkId } : {}),

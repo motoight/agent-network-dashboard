@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { displaySlots, inScope, primaryCommand, queueReceipt, resolveRefs, type SessionTask } from '../lib/chat-sessions';
 import { preview, unfinished } from '../lib/task-progress';
+import { pinnedToPrimary } from '../lib/next-message';
 import { useT } from '../lib/ui-lang';
 import type { SessionFeed } from './useChatSessions';
 import styles from './SessionOverview.module.css';
@@ -66,7 +67,7 @@ export function SessionOverview({ feed, tasks, network, alias, node, onSelect, u
     {other.map(m => {
       const q = state.waiting && visible.includes(m) ? queueReceipt(m, feed.at) : undefined;
       const primary = q && user && user === m.from_name && !m.from_node_id && rows[0].slot
-        && matches?.key === ids && primaryCommand.test(m.content);
+        && matches?.key === ids && pinnedToPrimary(m.content, m.meta_json, node);
       const hint = primary ? t('等主会话', 'Primary busy')
         : q ? (q.ahead != null ? t('前面 ', 'Ahead ') + q.ahead + t(' 项', '') : t('排队中', 'Queued'))
         : t('查看进度', 'Progress');

@@ -5,12 +5,14 @@ export type ChatSlot = {
 };
 export type ChatCapacity = {
   enabled: boolean; limit: number; slots: ChatSlot[]; waiting: number; live: boolean;
+  images: boolean; attachments: boolean;
 };
 export type SessionTask = {
   task_id: string; status: string; network_id?: string; to_name: string; to_node_id?: string | null;
   from_name: string; from_node_id?: string | null; content: string; queue?: Record<string, unknown> | null;
   stage?: string; runtime_submitted_at?: string; consumed_at?: string; thread_id?: string;
   turn_id?: string; late?: boolean; result?: string; reply?: string;
+  meta_json?: string | null;
 };
 
 export const integer = (v: unknown, min: number, max: number): v is number =>
@@ -34,7 +36,9 @@ export function capacity(input: unknown): ChatCapacity | null {
       || (phase !== 'running' && phase !== 'verifying' && phase !== 'repairing')) return null;
     slots.push({ slot, phase, task_ref: typeof task_ref === 'string' && /^[a-f0-9]{16}$/.test(task_ref) ? task_ref : undefined });
   }
-  return { enabled, limit, waiting, slots: slots.sort((a, b) => a.slot - b.slot), live };
+  return { enabled, limit, waiting, slots: slots.sort((a, b) => a.slot - b.slot), live,
+    images: live && enabled && input.image_workers === true,
+    attachments: live && enabled && input.attachment_workers === true };
 }
 
 export function displaySlots({ limit, slots }: ChatCapacity) {
