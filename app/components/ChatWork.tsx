@@ -6,6 +6,7 @@ import { preview, running, unfinished } from '../lib/task-progress';
 import { useT } from '../lib/ui-lang';
 import { TaskProgress, TaskState } from './TaskProgress';
 import { SessionOverview } from './SessionOverview';
+import { SessionSettings } from './SessionSettings';
 import type { SessionFeed } from './useChatSessions';
 import type { SessionTask as Recent } from '../lib/chat-sessions';
 import styles from './TaskProgress.module.css';
@@ -81,12 +82,11 @@ export default function ChatWork({ tasks, alias, network, selected, onSelect, on
       </header>
       <div className={styles.scroll} key={selected}>
         {selected ? <TaskProgress network={network} taskId={selected} onChange={onChange} /> : <>
-          <div className={styles.title}>
-            <h2>{feed.data?.enabled ? t('在办任务', 'Open tasks') : t('已载入的任务', 'Loaded tasks') + ' · ' + shown.length}</h2>
+          <SessionSettings feed={feed} count={shown.length}>
             {user && <button type="button" aria-pressed={mine} onClick={() => setMine(!mine)}>
               {mine ? '✓ ' : ''}{t('只看我发的', 'Sent by me')}
             </button>}
-          </div>
+          </SessionSettings>
           {feed.error && <p className={styles.note}>{t('会话占用暂不可用', 'Session status unavailable')}
             <button type="button" onClick={feed.refresh}>{t('刷新', 'Refresh')}</button>
           </p>}
