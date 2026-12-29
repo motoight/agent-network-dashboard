@@ -1,0 +1,37 @@
+.control { border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.top, .feedback, .form label, .actions {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.feedback { min-height: 44px; color: var(--accent-text); }
+.top { flex-wrap: wrap; min-height: 44px; }
+.top h2, .control .toggle { color: var(--fg); font-weight: 600; font-size: 16px; }
+.form { padding: 0 0 10px; }
+.form label { min-height: 44px; justify-content: flex-start; cursor: pointer; }
+.form input {
+  appearance: none; background: var(--fg-muted); border-radius: 999px;
+  width: 34px; height: 20px; padding: 3px; cursor: pointer;
+}
+.form input::before { display: block; width: 14px; height: 14px; border-radius: 50%; content: ''; background: var(--accent-fg); }
+.form input:checked { background: var(--accent); }
+.form input:checked::before { transform: translateX(14px); }
+.form input:disabled { cursor: default; opacity: .7; }
+@media (forced-colors: active) {
+  .form input { appearance: auto; }
+  .form input::before { display: none; }
+}
+.control p { color: var(--fg-muted); font-size: 14px; margin: 4px 0 10px; }
+.numbers { display: flex; gap: 4px; margin: 10px 0; }
+.numbers button, .actions button { border-radius: 8px; background: var(--bg-elevated); }
+.numbers button { flex: 1; color: var(--fg); }
+.numbers button[aria-pressed=true], .actions button:last-child:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.form button:disabled { cursor: default; }
+.actions { justify-content: flex-end; margin-top: 10px; }
+.actions button { padding-inline: 14px; }
+.actions button:disabled { opacity: .6; color: var(--fg-muted); }

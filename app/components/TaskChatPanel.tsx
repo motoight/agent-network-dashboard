@@ -730,12 +730,12 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   const [authExpiredMessage, setAuthExpiredMessage] = useState<string | null>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const live = isActive && historyLoaded && presenceIsOnline({ alias, network_id: workNetwork }, health?.sse_sessions);
-  const feed = useChatSessions(live ? callScope : '', workNetwork, alias, callNodeId || '',
-    work?.scope === workScope || current + waiting > 0);
+  const feed = useChatSessions(callScope, workNetwork, alias, callNodeId || '',
+    work?.scope === workScope || current + waiting > 0, live);
   const parallel = feed.data?.enabled ? feed.data : undefined;
   const [primaryFor, setPrimaryFor] = useState('');
   const next = nextMessage(parallel, callNodeId, input, attachedFiles, primaryFor === callScope);
-  const hasWork = recent.length > 0 || !!feed.data;
+  const hasWork = recent.length > 0 || !!feed.data || !!feed.status;
   const [historyError, setHistoryError] = useState(false);
   const [historyErrorReason, setHistoryErrorReason] = useState('');
   const historyUnsupportedRef = useRef(false);

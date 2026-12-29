@@ -9,6 +9,7 @@ export const fail = (status: number, error: string) => reply({ error }, status);
 export type OperatorReply = { status: number; data: Record<string, unknown> };
 type Operator = {
   network: string; query: URLSearchParams; input: Record<string, unknown>;
+  updateConfig: (args: Record<string, unknown>) => Promise<unknown>;
   call: (path: string, payload?: object, method?: 'POST' | 'PUT') => Promise<OperatorReply>;
 };
 
@@ -36,8 +37,19 @@ export async function asOperator(req: Request, action: (op: Operator) => Promise
     const data: unknown = await res.json().catch(() => null);
     return { status: res.status, data: object(data) ? data : {} };
   };
+  async function updateConfig(args: Record<string, unknown>) {
+    const { HUB_MCP_PATH, MCP_PROTOCOL_VERSION, mcpEnvelope, parseMcpEnvelope } = await import('./hub-mcp');
+    const res = await fetch(HUB_URL + HUB_MCP_PATH, {
+      signal, redirect: 'error', cache: 'no-store', method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': MCP_PROTOCOL_VERSION },
+      body: JSON.stringify(mcpEnvelope('update_node_config', { ...args, network_id: network })),
+    });
+    if (!res.ok) throw new Error('config update unavailable');
+    return parseMcpEnvelope(res);
+  }
   try {
-    return await action({ network, query, input, call });
+    return await action({ network, query, input, call, updateConfig });
   } catch {
     return fail(502, 'unavailable');
   }

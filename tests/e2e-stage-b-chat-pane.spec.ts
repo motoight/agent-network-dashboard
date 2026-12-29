@@ -117,6 +117,47 @@ async function chatFromCard(page: Page, alias: string) {
 }
 
 test.describe('Stage B — persistent chat pane + /nodes/[alias] routing', () => {
+  test('parallel settings keep the reported limit until the matching acknowledgment', async ({ page, context }) => {
+    await login(context);
+    await mockCommon(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => sessionStorage.setItem('anet_network_id', 'net_x'));
+    await page.route('**/api/hub/status**', r => r.fulfill({ json: {
+      sessions: [{ ...HUB_STATUS.sessions[0], node_id: 'n_a' }],
+    }}));
+    let applied = false;
+    const writes: unknown[] = [];
+    await page.route('**/api/hub/nodes/n_a/parallel**', r => {
+      if (r.request().method() === 'POST') {
+        writes.push(r.request().postDataJSON());
+        return r.fulfill({ status: 202, json: { id: 'change_1' } });
+      }
+      const last = writes.length ? { id: 'change_1', status: applied ? 'applied' : 'pending', terminal: applied } : null;
+      return r.fulfill({ json: { capacity: {
+        enabled: true, live: true, limit: applied ? 6 : 4, revision: applied ? 2 : 1, saved: applied ? 6 : 4,
+        waiting: 1, slots: [{ slot: 1, phase: 'running' }], last,
+      }}});
+    });
+    await page.goto(BASE + '/nodes/stage-b-1');
+    const badge = page.getByTestId('chat-work-open');
+    await expect(badge).toContainText('1/4');
+    await badge.click();
+    const settings = page.getByTestId('session-control');
+    await settings.getByRole('button', { name: /并行设置|Parallel settings/ }).click();
+    await expect(settings.getByRole('switch')).toBeDisabled();
+    await settings.getByRole('button', { name: '6', exact: true }).click();
+    await settings.getByRole('button', { name: /检查更改|Review change/ }).click();
+    expect(writes).toHaveLength(0);
+    await settings.getByRole('button', { name: /确认应用|Apply now/ }).click();
+    await expect(settings.getByRole('status')).toContainText(/等待确认|Waiting/);
+    await expect(badge).toContainText('1/4');
+    applied = true;
+    await settings.getByRole('button', { name: /刷新|Refresh/ }).click();
+    await expect(settings.getByRole('status')).toContainText(/已生效|applied/);
+    await expect(badge).toContainText('1/6');
+    expect(writes).toEqual([{ confirm: true, enabled: true, limit: 6, revision: 1, mode: 'hot' }]);
+  });
+
   test('opening chat from a profile shows it inline in the right pane and rewrites the URL', async ({ page, context }) => {
     await login(context);
     await mockCommon(page);
