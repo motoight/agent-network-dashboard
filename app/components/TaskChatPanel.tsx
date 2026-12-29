@@ -4,6 +4,9 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { validId, running, unfinished } from '../lib/task-progress';
 import { useChatSessions } from './useChatSessions';
+import { primaryCommand } from '../lib/chat-sessions';
+import NextMessage from './NextMessage';
+import { nextMessage, type AutoHint, type Upload } from '../lib/next-message';
 import { useState, useEffect, useRef, useCallback, useMemo, memo, Fragment } from 'react';
 import { AliasAvatar } from './AliasAvatar';
 import { AttachmentBlock, extractAttachments } from './AttachmentBlock';
@@ -708,6 +711,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   }, [messages, alias, workNetwork, scopeNetworkId, inline]);
   const workIds = useMemo(() => new Set(recent.map(m => m.task_id)), [recent]);
   const signedInAs = currentUserAlias();
+  const deliveryScope = JSON.stringify([signedInAs, workNetwork, alias, callNodeId]);
   const [inCall, setInCall] = useState('');
   const callScope = inline && validId(callNodeId) && scopeNetworkId && scopeNetworkId !== 'all'
     ? JSON.stringify([signedInAs, scopeNetworkId, alias, callNodeId]) : '';
@@ -729,6 +733,8 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   const feed = useChatSessions(live ? callScope : '', workNetwork, alias, callNodeId || '',
     work?.scope === workScope || current + waiting > 0);
   const parallel = feed.data?.enabled ? feed.data : undefined;
+  const [primaryFor, setPrimaryFor] = useState('');
+  const next = nextMessage(parallel, callNodeId, input, attachedFiles, primaryFor === callScope);
   const hasWork = recent.length > 0 || !!feed.data;
   const [historyError, setHistoryError] = useState(false);
   const [historyErrorReason, setHistoryErrorReason] = useState('');
@@ -1267,6 +1273,11 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
     }
 
     const filesToSend = attachedFiles;
+    // Capture this send before upload. The next draft can choose independently.
+    const plan = sendTo === alias ? next : undefined;
+    if (plan?.mode === 'primary') taskContent = '/main ' + taskContent;
+    const hint = Date.now() - feed.at < 45000 ? plan?.hint : undefined;
+    setPrimaryFor('');
     // Floating hosts return focus at the user's send action, never after an
     // awaited response that could arrive after they moved back to the scene.
     if (!autoFocus) textareaRef.current?.focus({ preventScroll: !!scopeNetworkId });
@@ -1335,7 +1346,8 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
           m.task_id === localTaskId ? { ...m, content: taskContent } : m,
         ));
       }
-      await postTask(taskContent, sendTo, localTaskId, uploaded, requestId);
+      if (uploaded.length) pendingFilesRef.current.set(localTaskId, { uploaded, hint, scope: deliveryScope, priority });
+      await postTask(taskContent, sendTo, localTaskId, uploaded, requestId, hint);
     } catch (e: unknown) {
       // Don't prefix "network error:" — this catch now covers semantic
       // errors thrown by uploadAttachments (rate-limited, too-large,
@@ -1346,7 +1358,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
       // a raw fetch failure, `msg` is "Failed to fetch" / similar and
       // still reads truthfully without the prefix.
       const msg = e instanceof Error ? e.message : String(e);
-      if (filesToSend.length > 0) pendingFilesRef.current.set(localTaskId, filesToSend);
+      if (filesToSend.length) pendingFilesRef.current.set(localTaskId, { files: filesToSend, hint, scope: deliveryScope, priority });
       setMessages(prev => prev.map(m =>
         m.task_id === localTaskId ? { ...m, status: 'failed', result: `❌ ${msg}` } : m,
       ));
@@ -1358,13 +1370,15 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
 
   // Core POST shared by send() and the failed-bubble retry (R4: WeChat-style
   // resend — a failed message shouldn't force the user to retype it).
-  const postTask = async (taskContent: string, sendTo: string, localTaskId: string, uploaded: Array<{ file_id: string; name: string; mime?: string; size?: number }> = [], requestId?: string) => {
+  const postTask = async (taskContent: string, sendTo: string, localTaskId: string, uploaded: Upload[] = [],
+    requestId?: string, hint?: AutoHint, originalPriority = priority) => {
     try {
       const res = await fetch('/api/hub/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          alias: sendTo, task: taskContent, priority, attachments: uploaded,
+          alias: sendTo, task: taskContent, priority: originalPriority, attachments: uploaded,
+          ...(hint ? { attachment_route: hint } : {}),
           ...(requestId ? { request_id: requestId } : {}),
           // P0: multi-network users MUST scope the send or the hub rejects.
           ...((scopeNetworkId || aliasNetRef.current[sendTo] || networkId) ? { network_id: scopeNetworkId || aliasNetRef.current[sendTo] || networkId } : {}),
@@ -1373,6 +1387,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
       const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
       const normalized = normalizeChatSendResult(data);
       if (normalized.accepted && normalized.messageId) {
+        pendingFilesRef.current.delete(localTaskId);
         setAuthExpiredMessage(null);
         setMessages(prev => prev.map(m =>
           m.task_id === localTaskId ? { ...m, task_id: normalized.messageId!, status: normalized.status! } : m,
@@ -1407,7 +1422,11 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   // task id — resend re-uploads them instead of sending the
   // "[Dashboard 附件待上传]" placeholder text with no image (measured bug:
   // retry after an upload failure lost the attachment entirely).
-  const pendingFilesRef = useRef<Map<string, File[]>>(new Map());
+  // Once upload succeeds, retain only the structured descriptors so failed
+  // POSTs replay the same payload and idempotency key without a second upload.
+  const pendingFilesRef = useRef(new Map<string, {
+    files?: File[]; uploaded?: Upload[]; hint?: AutoHint; scope: string; priority: string;
+  }>());
   const retryLockRef = useRef<Set<string>>(new Set());
   // admin 2026-11-24 —— 聊天密钥卡保存成功后，以用户身份发一句「已在卡片里保存 X」（只含名字，不含值），
   // 走和手打文字消息相同的乐观回显 + 落盘 + postTask 路径；AI 收到它才继续。
@@ -1431,14 +1450,20 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
     retryLockRef.current.add(m.task_id);
     // Strip the un-uploaded placeholder; a retry with pending files
     // re-uploads them and rebuilds the real attachment block.
-    const files = pendingFilesRef.current.get(m.task_id) || [];
-    const cleanContent = m.content.replace(/\n*\[Dashboard 附件待上传\][\s\S]*$/, '').trim();
+    const saved = pendingFilesRef.current.get(m.task_id);
+    if (saved && saved.scope !== deliveryScope) {
+      setRecallError(t('对话对象已变化，请重新选择附件。', 'The recipient has changed. Please select the files again.'));
+      retryLockRef.current.delete(m.task_id);
+      return;
+    }
+    const files = saved?.files || [];
+    const cleanContent = files.length ? m.content.replace(/\n*\[Dashboard 附件待上传\][\s\S]*$/, '').trim() : m.content;
     setMessages(prev => prev.map(x =>
       x.task_id === m.task_id ? { ...x, status: 'created', result: '' } : x,
     ));
     try {
       let content = cleanContent;
-      let uploaded: Awaited<ReturnType<typeof uploadAttachments>> = [];
+      let uploaded = saved?.uploaded || [];
       if (files.length > 0) {
         uploaded = await uploadAttachments(files);
         if (uploaded.length > 0) {
@@ -1448,8 +1473,8 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
           setMessages(prev => prev.map(x => x.task_id === m.task_id ? { ...x, content } : x));
         }
       }
-      await postTask(content, m.to_name, m.task_id, uploaded, m.client_request_id);
-      pendingFilesRef.current.delete(m.task_id);
+      if (saved && uploaded.length) pendingFilesRef.current.set(m.task_id, { ...saved, files: undefined, uploaded });
+      await postTask(content, m.to_name, m.task_id, uploaded, m.client_request_id, saved?.hint, saved?.priority);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       setMessages(prev => prev.map(x =>
@@ -1939,6 +1964,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
             // #35：`hub` 不是当前用户。它是 Hub 自己的发送身份（tasks.from_name
             // 的默认值），广播/系统通知走这里；口径统一放在 chat-sender 里。
             const fromUser = !m.from_node_id && (isOwnSender(m.from_name) || signedInAs === m.from_name);
+            const primary = parallel && fromUser && m.to_name === alias && primaryCommand.test(m.content);
             const senderLabel = fromUser ? t('我', 'You') : m.from_node_id ? m.from_name : senderLabelFor(m.from_name);
             if (event.kind === 'reply') {
               // admin 2026-11-24 —— AI 调 request_secret 回的那条：画成密钥卡，代替兜底文字。
@@ -2036,12 +2062,13 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                   <div className="flex items-center gap-2 mb-1">
                     {!fromUser && <AliasAvatar alias={m.from_name} size={20} />}
                     <span className="text-[12px] text-[var(--accent-text)] font-medium truncate">{senderLabel}</span>
+                    {primary && <span className="text-xs text-[var(--fg-muted)]">{t('指定主会话', 'Primary requested')}</span>}
                     {!fromUser && <span className="text-[12px] text-[var(--fg-muted)] truncate">→ {m.to_name}</span>}
                     <span className="flex-1" />
                     <CopyButton text={m.content || ''} label={t('复制内容', 'Copy message')} />
                   </div>
                   <div className="text-[14px] leading-[1.65] text-[var(--fg)]">
-                    <CollapsibleText><MarkdownContent text={m.content} onImageClick={openLightbox} /></CollapsibleText>
+                    <CollapsibleText><MarkdownContent text={primary ? m.content.replace(primaryCommand, '') : m.content} onImageClick={openLightbox} /></CollapsibleText>
                     <AttachmentPreviews text={m.content} onOpen={openLightbox} />
                     {/* #492: outbound-task attachments render too — user
                         uploads with a task carry file_id in meta_json;
@@ -2335,10 +2362,12 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
           {/* `.574` 逐页双档体检抓到：这两句提示一直是英文（输入区下方，1366 最显眼）。
               文案门此前扫不到它 —— SEL 只覆盖 nav/aside/header/button/h1-h4/label，
               正文区里的提示语不在集合内。现加 data-composer-hint 让门能精确取样。 */}
+          {next && parallel ? <NextMessage plan={next} busy={parallel.slots.some(s => s.slot === 1)}
+            setPrimary={on => setPrimaryFor(on ? callScope : '')} /> :
           <div className="hidden sm:flex justify-between text-[11px] text-[var(--fg-dim)] mt-1.5">
             <span data-composer-hint>{input.includes('@') ? `发送给：${alias}` : '输入 @ 可提及另一个节点'}</span>
             <span data-composer-hint>回车发送 · 可直接粘贴图片</span>
-          </div>
+          </div>}
         </div>
         {lightbox && <ImageLightbox urls={lightbox.urls} initialIndex={lightbox.idx} opener={lightboxOpenerRef.current} onClose={() => setLightbox(null)} />}
     </>
