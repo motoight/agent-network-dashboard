@@ -5,14 +5,14 @@ import { currentUserAlias } from '../lib/chat-unread-feed';
 import { preview, running, unfinished } from '../lib/task-progress';
 import { useT } from '../lib/ui-lang';
 import { TaskProgress, TaskState } from './TaskProgress';
+import { SessionOverview } from './SessionOverview';
+import type { SessionFeed } from './useChatSessions';
+import type { SessionTask as Recent } from '../lib/chat-sessions';
 import styles from './TaskProgress.module.css';
 
-type Recent = {
-  task_id: string; from_name: string; from_node_id?: string | null;
-  content: string; status: string;
-};
-
-export default function ChatWork({ tasks, alias, network, selected, onSelect, onClose, onChange }: {
+export default function ChatWork({ tasks, alias, network, selected, onSelect, onClose, onChange, node, feed }: {
+  node: string;
+  feed: SessionFeed;
   tasks: Recent[];
   alias: string;
   network: string;
@@ -82,16 +82,22 @@ export default function ChatWork({ tasks, alias, network, selected, onSelect, on
       <div className={styles.scroll} key={selected}>
         {selected ? <TaskProgress network={network} taskId={selected} onChange={onChange} /> : <>
           <div className={styles.title}>
-            <h2>{t('已载入的任务', 'Loaded tasks')} · {shown.length}</h2>
+            <h2>{feed.data?.enabled ? t('在办任务', 'Open tasks') : t('已载入的任务', 'Loaded tasks') + ' · ' + shown.length}</h2>
             {user && <button type="button" aria-pressed={mine} onClick={() => setMine(!mine)}>
               {mine ? '✓ ' : ''}{t('只看我发的', 'Sent by me')}
             </button>}
           </div>
+          {feed.error && <p className={styles.note}>{t('会话占用暂不可用', 'Session status unavailable')}
+            <button type="button" onClick={feed.refresh}>{t('刷新', 'Refresh')}</button>
+          </p>}
+          {feed.data?.enabled ? <SessionOverview feed={feed} tasks={shown} network={network}
+            user={user || ''} node={node} alias={alias} onSelect={onSelect} /> : <>
           <div className={styles.count}>
             <span>{t('执行中 ', 'Running ')}<b>{active.filter(m => running(m.status)).length}</b></span>
             <span>{t('待执行 ', 'Waiting ')}<b>{active.filter(m => !running(m.status)).length}</b></span>
           </div>
           {active.length ? list(active) : <p className={styles.note}>{t('当前没有在办任务', 'No active tasks here.')}</p>}
+          </>}
           {ended.length > 0 && <details open={!active.length} className={styles.recent}>
             <summary>{t('最近结束', 'Recently ended')} · {ended.length}</summary>
             {list(ended)}

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { validId, running, unfinished } from '../lib/task-progress';
+import { useChatSessions } from './useChatSessions';
 import { useState, useEffect, useRef, useCallback, useMemo, memo, Fragment } from 'react';
 import { AliasAvatar } from './AliasAvatar';
 import { AttachmentBlock, extractAttachments } from './AttachmentBlock';
@@ -35,6 +36,7 @@ const ChatWork = dynamic(() => import('./ChatWork'), { ssr: false });
 
 interface ChatTask {
   network_id?: string;
+  to_node_id?: string | null;
   from_node_id?: string | null;
   task_id: string;
   from_name: string;
@@ -723,6 +725,11 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   const [queueFrontNotices, setQueueFrontNotices] = useState<Record<string, string>>({});
   const [authExpiredMessage, setAuthExpiredMessage] = useState<string | null>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
+  const live = isActive && historyLoaded && presenceIsOnline({ alias, network_id: workNetwork }, health?.sse_sessions);
+  const feed = useChatSessions(live ? callScope : '', workNetwork, alias, callNodeId || '',
+    work?.scope === workScope || current + waiting > 0);
+  const parallel = feed.data?.enabled ? feed.data : undefined;
+  const hasWork = recent.length > 0 || !!feed.data;
   const [historyError, setHistoryError] = useState(false);
   const [historyErrorReason, setHistoryErrorReason] = useState('');
   const historyUnsupportedRef = useRef(false);
@@ -1779,8 +1786,8 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   // Inline mode: just the chat content, no panel chrome
   const chatContent = (
     <>
-        {isActive && ((!!callScope && !callOpen) || recent.length > 0) && <div className="flex items-center min-h-11 shrink-0 border-b border-[var(--border)]">
-        {recent.length > 0 && (
+        {isActive && ((!!callScope && !callOpen) || hasWork) && <div className="flex items-center min-h-11 shrink-0 border-b border-[var(--border)]">
+        {hasWork && (
           <button type="button" data-testid="chat-work-open" aria-haspopup="dialog"
             aria-expanded={work?.scope === workScope}
             onClick={() => work?.scope === workScope && !work.id ? setWork(null) : showWork('')}
@@ -1789,8 +1796,15 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
               <path d="m3 6 2 2 4-5M12 6h9M3 13l2 2 4-5M12 13h9M3 20h18"/>
             </svg>
             <span className="font-medium text-[var(--fg)]">{t('对话任务', 'Chat tasks')}</span>
+            {parallel ? <>
+              <span className="text-[var(--accent-text)] tabular-nums">
+                {parallel.slots.some(s => s.slot > parallel.limit) ? t('收尾', 'Finishing') : t('并行', 'Active')} {parallel.slots.length}/{parallel.limit}
+              </span>
+              {parallel.waiting > 0 && <span>{parallel.waiting} {t('排队', 'queued')}</span>}
+            </> : <>
             {current > 0 && <span className="text-[var(--accent-text)]">{current} {t('执行中', 'running')}</span>}
             {waiting > 0 && <span>{waiting} {t('待执行', 'waiting')}</span>}
+            </>}
             <span className="flex-1" />
             <span className="hidden lg:inline">{t('查看', 'View')} ›</span>
           </button>
@@ -2335,7 +2349,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
       <div className="flex h-full min-w-0">
         <div className="flex flex-1 min-w-0 flex-col h-full">{chatContent}</div>
         {isActive && work?.scope === workScope && (
-          <ChatWork tasks={recent} network={workNetwork} alias={alias} selected={work.id}
+          <ChatWork tasks={recent} network={workNetwork} alias={alias} selected={work.id} node={callNodeId || ''} feed={feed}
             onSelect={showWork} onClose={() => setWork(null)} onChange={() => void runFetch(HISTORY_PAGE, 12_000)} />
         )}
       </div>
