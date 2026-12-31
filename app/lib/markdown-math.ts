@@ -93,7 +93,8 @@ function formatDisplayMath(inner: string, linePrefix: string, atLineStart: boole
   const bodyLines = body.split('\n').map(line => (bq ? `${bq}${line.replace(/^\s*(?:>\s*)+/, '')}` : line));
   const leading = atLineStart ? '' : '\n';
   const trailing = followedByNewline ? '' : '\n';
-  return `${leading}${bq}$$\n${bodyLines.join('\n')}\n${bq}$$${trailing}`;
+  // The scanner already emitted the first line’s quote prefix.
+  return `${leading}$$\n${bodyLines.join('\n')}\n${bq}$$${trailing}`;
 }
 
 function transformPlainSegment(segment: string): string {

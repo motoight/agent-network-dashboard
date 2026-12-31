@@ -126,3 +126,12 @@ test('TaskChatPanel, CommentMarkdown, layout.tsx, and globals.css wire math rend
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
   assert.match(css, /\.katex-display\s*\{[^}]*overflow-x:\s*auto/);
 });
+
+test('quoted display math renders once without adding a blockquote level', () => {
+  for (const input of ['> \\[x+1\\]', '> $$x+1$$', '> \\[\n> x+1\n> \\]']) {
+    const html = renderMathMarkdown(input);
+    assert.equal(html.match(/<blockquote>/g)?.length, 1, input);
+    assert.equal(html.match(/class="katex-display"/g)?.length, 1, input);
+    assert.equal(html.match(/<math\b/g)?.length, 1, input);
+  }
+});
